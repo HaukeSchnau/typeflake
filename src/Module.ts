@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { type Pipeable, pipeArguments } from "effect/Pipeable";
+import * as Pipeable from "effect/Pipeable";
 import * as Predicate from "effect/Predicate";
 import * as Ast from "./Ast.ts";
 import type { Data, Definition, OptionsOf, Override } from "./Definition.ts";
@@ -12,7 +12,8 @@ import type { Declarations, Infer } from "./Options.ts";
 export const TypeId: unique symbol = Symbol.for("typeflake/Module");
 
 /** A module of `Class` whose rendering may fail with `E` and needs the services `R`. */
-export interface Module<out Class extends string, out E = never, out R = never> extends Pipeable {
+export interface Module<out Class extends string, out E = never, out R = never>
+  extends Pipeable.Pipeable {
   readonly [TypeId]: { readonly _E: (_: never) => E; readonly _R: (_: never) => R };
   readonly class: Class;
   /** The module as the source of a `.nix` file. */
@@ -140,7 +141,7 @@ export const make =
       class: moduleClass,
       render,
       pipe() {
-        return pipeArguments(this, arguments);
+        return Pipeable.pipeArguments(this, arguments);
       },
     };
   };

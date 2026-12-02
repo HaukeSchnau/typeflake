@@ -20,7 +20,7 @@ import { declarationFile, generate, renames } from "./Typegen.ts";
 export class ImportFailed extends Schema.TaggedError<
   ImportFailed,
   { readonly brand: unique symbol }
->()("ImportFailed", {
+>()("Project.ImportFailed", {
   file: Schema.String,
   reason: Schema.String,
 }) {
@@ -33,10 +33,10 @@ export class ImportFailed extends Schema.TaggedError<
 export class RenderFailed extends Schema.TaggedError<
   RenderFailed,
   { readonly brand: unique symbol }
->()("RenderFailed", { file: Schema.String, message: Schema.String }) {}
+>()("Project.RenderFailed", { file: Schema.String, message: Schema.String }) {}
 
 export class NotAModule extends Schema.TaggedError<NotAModule, { readonly brand: unique symbol }>()(
-  "NotAModule",
+  "Project.NotAModule",
   {
     file: Schema.String,
   },
@@ -47,9 +47,12 @@ export class NotAModule extends Schema.TaggedError<NotAModule, { readonly brand:
 }
 
 /** Rendered files that differ from what their modules render now. */
-export class Drift extends Schema.TaggedError<Drift, { readonly brand: unique symbol }>()("Drift", {
-  files: Schema.Array(Schema.String),
-}) {
+export class Drift extends Schema.TaggedError<Drift, { readonly brand: unique symbol }>()(
+  "Project.Drift",
+  {
+    files: Schema.Array(Schema.String),
+  },
+) {
   override get message() {
     return `out of date, run typeflake render: ${this.files.join(", ")}`;
   }
@@ -58,7 +61,7 @@ export class Drift extends Schema.TaggedError<Drift, { readonly brand: unique sy
 export class ProbeFailed extends Schema.TaggedError<
   ProbeFailed,
   { readonly brand: unique symbol }
->()("ProbeFailed", {
+>()("Project.ProbeFailed", {
   configuration: Schema.String,
   exitCode: Schema.Int,
   stderr: Schema.String,
@@ -81,28 +84,28 @@ const skipped = new Set(["node_modules", ".git", ".jj", ".typeflake", "dist", "r
  * `readdir` does, and through pnpm's `node_modules`, whose packages link to each other, a listing
  * grew past 12 GB.
  */
-const projectFiles = (root: string, extension: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const found: Array<string> = [];
+const projectFiles = Effect.fn("Project.projectFiles")(function* (root: string, extension: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const found: Array<string> = [];
 
-    const visit = (directory: string): Effect.Effect<void, PlatformError.PlatformError> =>
-      Effect.gen(function* () {
-        for (const name of yield* fs.readDirectory(path.join(root, directory))) {
-          if (skipped.has(name)) continue;
-          const file = directory === "" ? name : `${directory}/${name}`;
-          const info = yield* fs.lstat(path.join(root, file));
+  // Untraced: it runs once per directory, inside projectFiles' span.
+  const visit: (directory: string) => Effect.Effect<void, PlatformError.PlatformError> =
+    Effect.fnUntraced(function* (directory: string) {
+      for (const name of yield* fs.readDirectory(path.join(root, directory))) {
+        if (skipped.has(name)) continue;
+        const file = directory === "" ? name : `${directory}/${name}`;
+        const info = yield* fs.lstat(path.join(root, file));
 
-          if (info.type === "Directory") yield* visit(file);
-          else if (info.type === "File" && name.endsWith(extension)) found.push(file);
-        }
-      });
+        if (info.type === "Directory") yield* visit(file);
+        else if (info.type === "File" && name.endsWith(extension)) found.push(file);
+      }
+    });
 
-    yield* visit("");
+  yield* visit("");
 
-    return found.toSorted();
-  });
+  return found.toSorted();
+});
 
 /** The module files under `root`, relative to it. */
 export const moduleFiles = (root: string) => projectFiles(root, suffix);
@@ -117,68 +120,68 @@ export interface Rendered {
  * A module file's default export, rendered. Imported modules are only known at runtime, so this
  * trusts them to need no services beyond `Services`; Effect fails with the missing one's name if not.
  */
-export const render = (root: string, file: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path;
-    const url = yield* path.toFileUrl(path.resolve(root, file));
+export const render = Effect.fn("Project.render")(function* (root: string, file: string) {
+  const path = yield* Path.Path;
+  const url = yield* path.toFileUrl(path.resolve(root, file));
 
-    const imported: unknown = yield* Effect.tryPromise({
-      try: () => import(url.href),
-      catch: (cause) => ImportFailed.make({ file, reason: String(cause) }),
-    });
-
-    const module: unknown = Predicate.hasProperty(imported, "default")
-      ? imported.default
-      : undefined;
-
-    if (!isModule(module)) return yield* NotAModule.make({ file });
-
-    // SAFETY: only runtime knows what a dynamically imported module needs. The CLI provides
-    // `Services`, Effect fails naming any other service, and its own errors become RenderFailed.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/any-unknown-in-error-context
-    const source = yield* (module as Module<string, unknown, Services>).render.pipe(
-      Effect.mapError((cause) => RenderFailed.make({ file, message: String(cause) })),
-    );
-
-    return {
-      file: file.slice(0, -".ts".length),
-      source: `# Generated by Typeflake from ${path.basename(file)}. Edit that file instead.\n${source}`,
-    } satisfies Rendered;
+  const imported: unknown = yield* Effect.tryPromise({
+    try: () => import(url.href),
+    catch: (cause) => ImportFailed.make({ file, reason: String(cause) }),
   });
 
-export const renderAll = (root: string) =>
-  Effect.gen(function* () {
-    const files = yield* moduleFiles(root);
+  const module: unknown = Predicate.hasProperty(imported, "default") ? imported.default : undefined;
 
-    return yield* Effect.forEach(files, (file) => render(root, file), { concurrency: 8 });
-  });
+  if (!isModule(module)) return yield* NotAModule.make({ file });
 
-export const write = (root: string, rendered: ReadonlyArray<Rendered>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* Effect.forEach(
-      rendered,
-      ({ file, source }) => fs.writeFileString(path.resolve(root, file), source),
-      { concurrency: 1, discard: true },
-    );
-  });
+  // SAFETY: only runtime knows what a dynamically imported module needs. The CLI provides
+  // `Services`, Effect fails naming any other service, and its own errors become RenderFailed.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/any-unknown-in-error-context
+  const source = yield* (module as Module<string, unknown, Services>).render.pipe(
+    Effect.mapError((cause) => RenderFailed.make({ file, message: String(cause) })),
+  );
+
+  return {
+    file: file.slice(0, -".ts".length),
+    source: `# Generated by Typeflake from ${path.basename(file)}. Edit that file instead.\n${source}`,
+  } satisfies Rendered;
+});
+
+export const renderAll = Effect.fn("Project.renderAll")(function* (root: string) {
+  const files = yield* moduleFiles(root);
+
+  return yield* Effect.forEach(files, (file) => render(root, file), { concurrency: 8 });
+});
+
+export const write = Effect.fn("Project.write")(function* (
+  root: string,
+  rendered: ReadonlyArray<Rendered>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* Effect.forEach(
+    rendered,
+    ({ file, source }) => fs.writeFileString(path.resolve(root, file), source),
+    { concurrency: 1, discard: true },
+  );
+});
 
 /** Fails with the rendered files whose content on disk is out of date. */
-export const check = (root: string, rendered: ReadonlyArray<Rendered>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+export const check = Effect.fn("Project.check")(function* (
+  root: string,
+  rendered: ReadonlyArray<Rendered>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
-    const stale = yield* Effect.filter(rendered, ({ file, source }) =>
-      fs.readFileString(path.resolve(root, file)).pipe(
-        Effect.map((current) => current !== source),
-        Effect.orElseSucceed(() => true),
-      ),
-    );
+  const stale = yield* Effect.filter(rendered, ({ file, source }) =>
+    fs.readFileString(path.resolve(root, file)).pipe(
+      Effect.map((current) => current !== source),
+      Effect.orElseSucceed(() => true),
+    ),
+  );
 
-    if (stale.length > 0) return yield* Drift.make({ files: stale.map(({ file }) => file) });
-  });
+  if (stale.length > 0) return yield* Drift.make({ files: stale.map(({ file }) => file) });
+});
 
 /** The module class a flake output's configurations belong to. */
 export const classOf = (configuration: string): string =>
@@ -263,89 +266,85 @@ export interface TypesOptions extends ProbeOptions {
  * module class registers with the first configuration that has it, since `Register` holds one type
  * per class.
  */
-export const types = (
+export const types = Effect.fn("Project.types")(function* (
   root: string,
   flake: string,
   configurations: ReadonlyArray<string>,
   options: TypesOptions = {},
-) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
-    const context: Provider.Context = {
-      root: path.resolve(root),
-      nixFiles: yield* nixFiles(root),
-      modules: yield* moduleFiles(root),
-    };
+  const context: Provider.Context = {
+    root: path.resolve(root),
+    nixFiles: yield* nixFiles(root),
+    modules: yield* moduleFiles(root),
+  };
 
-    const expressions = yield* Effect.forEach(
-      providers,
-      (provider) => Effect.map(provider.nix(context), (nix) => [provider.name, nix] as const),
-      { concurrency: 1 },
-    );
+  const expressions = yield* Effect.forEach(
+    providers,
+    (provider) => Effect.map(provider.nix(context), (nix) => [provider.name, nix] as const),
+    { concurrency: 1 },
+  );
 
-    const probed = yield* Effect.forEach(
-      configurations,
-      (configuration) =>
-        Effect.flatMap(probe(flake, configuration, expressions, options), decodeProbed),
-      { concurrency: 1 },
-    );
+  const probed = yield* Effect.forEach(
+    configurations,
+    (configuration) =>
+      Effect.flatMap(probe(flake, configuration, expressions, options), decodeProbed),
+    { concurrency: 1 },
+  );
 
-    const provided = yield* Effect.forEach(
-      providers,
-      (provider) =>
-        provider.provide(
-          probed.flatMap(({ providers: found }) => {
-            const json = found[provider.name];
+  const provided = yield* Effect.forEach(
+    providers,
+    (provider) =>
+      provider.provide(
+        probed.flatMap(({ providers: found }) => {
+          const json = found[provider.name];
 
-            return json === undefined || json === null ? [] : [json];
-          }),
-          context,
-        ),
-      { concurrency: 1 },
-    );
+          return json === undefined || json === null ? [] : [json];
+        }),
+        context,
+      ),
+    { concurrency: 1 },
+  );
 
-    const directory = path.resolve(root, options.outDir ?? ".typeflake");
-    yield* fs.remove(path.join(directory, "files"), { recursive: true }).pipe(Effect.ignore);
-    yield* fs.makeDirectory(directory, { recursive: true });
-    const names = new Map(provided.flatMap((found) => found.names));
-    let registered: ReadonlySet<string> = new Set();
+  const directory = path.resolve(root, options.outDir ?? ".typeflake");
+  yield* fs.remove(path.join(directory, "files"), { recursive: true }).pipe(Effect.ignore);
+  yield* fs.makeDirectory(directory, { recursive: true });
+  const names = new Map(provided.flatMap((found) => found.names));
+  let registered: ReadonlySet<string> = new Set();
 
-    for (const [index, configuration] of configurations.entries()) {
-      const tree = probed[index]?.options ?? {};
+  for (const [index, configuration] of configurations.entries()) {
+    const tree = probed[index]?.options ?? {};
 
-      const generated = generate(tree, {
-        rootClass: classOf(configuration),
-        importFrom: "typeflake",
-        registered,
-        names,
-      });
+    const generated = generate(tree, {
+      rootClass: classOf(configuration),
+      importFrom: "typeflake",
+      registered,
+      names,
+    });
 
-      registered = new Set([...registered, ...generated.registered]);
-      yield* fs.writeFileString(path.join(directory, `${configuration}.ts`), generated.source);
-    }
+    registered = new Set([...registered, ...generated.registered]);
+    yield* fs.writeFileString(path.join(directory, `${configuration}.ts`), generated.source);
+  }
 
-    yield* fs.writeFileString(
-      path.join(directory, "providers.ts"),
-      declarationFile({
-        origin: "what its providers found",
-        declarations: provided.flatMap((found) => found.declarations),
-        register: provided.flatMap((found) => found.register),
-        importFrom: "typeflake",
-      }),
-    );
+  yield* fs.writeFileString(
+    path.join(directory, "providers.ts"),
+    declarationFile({
+      origin: "what its providers found",
+      declarations: provided.flatMap((found) => found.declarations),
+      register: provided.flatMap((found) => found.register),
+      importFrom: "typeflake",
+    }),
+  );
 
-    for (const [file, source] of provided.flatMap((found) => found.files)) {
-      yield* fs.makeDirectory(path.dirname(path.join(directory, file)), { recursive: true });
-      yield* fs.writeFileString(path.join(directory, file), source);
-    }
+  for (const [file, source] of provided.flatMap((found) => found.files)) {
+    yield* fs.makeDirectory(path.dirname(path.join(directory, file)), { recursive: true });
+    yield* fs.writeFileString(path.join(directory, file), source);
+  }
 
-    return {
-      registered: [
-        ...registered,
-        ...provided.flatMap((found) => found.register.map(([key]) => key)),
-      ],
-      renames: probed.flatMap(({ options: tree }) => renames(tree)),
-    };
-  });
+  return {
+    registered: [...registered, ...provided.flatMap((found) => found.register.map(([key]) => key))],
+    renames: probed.flatMap(({ options: tree }) => renames(tree)),
+  };
+});

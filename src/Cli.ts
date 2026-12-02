@@ -146,7 +146,7 @@ const bump = Command.make(
 
 /** `typeflake bump` exits with an error when the update breaks a module; the report says where. */
 class BumpBreaks extends Schema.TaggedError<BumpBreaks, { readonly brand: unique symbol }>()(
-  "BumpBreaks",
+  "Cli.BumpBreaks",
   {},
 ) {
   override get message() {
@@ -155,6 +155,7 @@ class BumpBreaks extends Schema.TaggedError<BumpBreaks, { readonly brand: unique
 }
 
 const PackageJson = Schema.fromJsonString(Schema.Struct({ version: Schema.String }));
+const decodePackageJson = Schema.decodeEffect(PackageJson);
 
 Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -163,7 +164,7 @@ Effect.gen(function* () {
     new URL("../package.json", import.meta.url).pathname,
   );
 
-  const { version } = yield* Schema.decodeEffect(PackageJson)(packageJson);
+  const { version } = yield* decodePackageJson(packageJson);
   yield* Command.run(
     Command.make("typeflake").pipe(Command.withSubcommands([render, types, bump])),
     {

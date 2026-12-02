@@ -13,23 +13,22 @@ const Found = Schema.Record(
 );
 
 /** The `.nix` files modules import, relative to the root. */
-const imported = (context: Provider.Context) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const files = new Set<string>();
+const imported = Effect.fn("Files.imported")(function* (context: Provider.Context) {
+  const fs = yield* FileSystem.FileSystem;
+  const files = new Set<string>();
 
-    for (const module of context.modules) {
-      const source = yield* fs.readFileString(`${context.root}/${module}`);
+  for (const module of context.modules) {
+    const source = yield* fs.readFileString(`${context.root}/${module}`);
 
-      for (const [, specifier] of source.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+\.nix)["']/g)) {
-        if (specifier === undefined) continue;
-        const url = new URL(specifier, `file:///${module}`);
-        files.add(decodeURIComponent(url.pathname.slice(1)));
-      }
+    for (const [, specifier] of source.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+\.nix)["']/g)) {
+      if (specifier === undefined) continue;
+      const url = new URL(specifier, `file:///${module}`);
+      files.add(decodeURIComponent(url.pathname.slice(1)));
     }
+  }
 
-    return [...files].toSorted();
-  });
+  return [...files].toSorted();
+});
 
 const moduleArguments = new Set(["config", "options", "modulesPath"]);
 

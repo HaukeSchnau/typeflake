@@ -8,9 +8,11 @@ const Pair = Schema.fromJsonString(
   Schema.Tuple([Schema.Array(Schema.String), Schema.Array(Schema.String)]),
 );
 
+const decodePair = Schema.decodeSync(Pair);
+
 /** Two lists of strings, as Nix evaluates them. */
 const evaluatePair = (code: string) =>
-  Schema.decodeSync(Pair)(
+  decodePair(
     execFileSync("nix-instantiate", ["--eval", "--strict", "--json", "-E", code], {
       encoding: "utf8",
     }),
