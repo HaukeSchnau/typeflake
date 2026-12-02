@@ -1,4 +1,4 @@
-import graphUrl from "../data/graph.json?url";
+import graphUrl from "#/data/graph.json?url";
 import type { Graph, GraphNode } from "./data.ts";
 
 /**

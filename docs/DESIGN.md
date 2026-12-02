@@ -35,7 +35,7 @@ options and interpolate store paths into strings, and the prototype could expres
   TypeScript compiler at runtime. Typechecking is the editor's and `vp check`'s job. The npm package
   ships JavaScript, since Node doesn't strip types inside `node_modules`.
 - The repository follows Hauke's TypeScript conventions: the shared tsconfig, Vite+ for format, lint
-  (type-aware oxlint with the Effect presets and the vendored anti-slop plugin) and tests next to
+  (type-aware oxlint with the shared `@schnau/oxlint` preset and its Effect part) and tests next to
   their modules.
 - tsrs, Oxc's Rust port of the TypeScript 7 compiler, builds the package and checks the site and
   the example; `typeflake bump` uses it when a project has it. Its diagnostics and emit match tsc's

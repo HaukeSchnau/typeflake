@@ -30,6 +30,7 @@ const Keys: Schema.Codec<Keys> = Schema.Record(
 );
 
 const isKeys = Schema.is(Keys);
+const decodeKeys = Schema.decodeUnknownEffect(Keys);
 
 /**
  * The paths sops-nix names a file's secrets by: its keys, with nested ones joined by `/`. sops
@@ -69,35 +70,34 @@ export const provider = Provider.make({
     files: [...new Set([...left.files, ...right.files])],
     other: [...new Set([...left.other, ...right.other])],
   }),
-  provide: (found) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
+  provide: Effect.fn("Secrets.provide")(function* (found) {
+    const fs = yield* FileSystem.FileSystem;
 
-      const keys = yield* Effect.forEach(
-        found.files,
-        (file) =>
-          fs.readFileString(file).pipe(
-            Effect.flatMap((text) => Schema.decodeUnknownEffect(Keys)(parse(text))),
-            Effect.mapBoth({
-              onSuccess: (keys) => keysOf(keys),
-              onFailure: (error) =>
-                Provider.ProviderFailed.make({
-                  provider: "secrets",
-                  reason: `${file}: ${String(error)}`,
-                }),
-            }),
-          ),
-        { concurrency: 1 },
-      );
+    const keys = yield* Effect.forEach(
+      found.files,
+      (file) =>
+        fs.readFileString(file).pipe(
+          Effect.flatMap((text) => decodeKeys(parse(text))),
+          Effect.mapBoth({
+            onSuccess: (keys) => keysOf(keys),
+            onFailure: (error) =>
+              Provider.ProviderFailed.make({
+                provider: "secrets",
+                reason: `${file}: ${String(error)}`,
+              }),
+          }),
+        ),
+      { concurrency: 1 },
+    );
 
-      const names = [...new Set([...keys.flat(), ...found.other])].toSorted();
+    const names = [...new Set([...keys.flat(), ...found.other])].toSorted();
 
-      if (names.length === 0) return Provider.nothing;
+    if (names.length === 0) return Provider.nothing;
 
-      return {
-        ...Provider.nothing,
-        register: [["sopsSecrets", names.map((name) => JSON.stringify(name)).join(" | ")]],
-        names: [["sops.secrets", 'Register["sopsSecrets"]']],
-      };
-    }),
+    return {
+      ...Provider.nothing,
+      register: [["sopsSecrets", names.map((name) => JSON.stringify(name)).join(" | ")]],
+      names: [["sops.secrets", 'Register["sopsSecrets"]']],
+    };
+  }),
 });

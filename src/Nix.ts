@@ -72,6 +72,11 @@ export const toExpr = (value: unknown): Ast.Expr => {
           item === undefined ? [] : [[key, toExpr(item)] as const],
         ),
       );
+    case "bigint":
+    case "function":
+    case "symbol":
+    case "undefined":
+    // TypeScript doesn't count a `typeof` switch on `unknown` as exhaustive.
     default:
       throw new TypeError(`Nix has no ${typeof value} value`);
   }

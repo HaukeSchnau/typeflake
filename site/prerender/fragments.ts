@@ -6,8 +6,8 @@ import {
   type ShikiTransformer,
   type ThemeRegistration,
 } from "shiki";
-import { example } from "../data/example.ts";
-import type { Graph, GraphNode } from "../src/data.ts";
+import { example } from "#/data/example.ts";
+import type { Graph, GraphNode } from "#/src/data.ts";
 
 // Colors are CSS variables, so style.css sets them in one place. The Nix grammar doesn't mark
 // function calls, so neither language colors them, and both sides of the pair read alike.

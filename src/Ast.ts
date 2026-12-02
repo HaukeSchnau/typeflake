@@ -190,7 +190,14 @@ const levelOf = (expr: Expr): Level => {
       return Level.Expression;
     case "Raw":
       return /^[A-Za-z_][A-Za-z0-9_'.-]*$/.test(expr.code) ? Level.Atom : Level.Expression;
-    default:
+    case "Null":
+    case "Bool":
+    case "String":
+    case "Path":
+    case "List":
+    case "Attrs":
+    case "Var":
+    case "Select":
       return Level.Atom;
   }
 };

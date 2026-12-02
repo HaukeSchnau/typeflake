@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { define, mkForce, mkIf, nix, NixOS, Options, path, type Package, Types } from "./index.ts";
 
 interface TestOptions {
@@ -44,8 +44,9 @@ const greeter = NixOS.module({
 });
 
 describe("NixOS.module", () => {
-  it("renders the module with the arguments it uses", async () => {
-    expect(await Effect.runPromise(greeter.render)).toBe(`{ config, lib, pkgs, ... }:
+  it.effect("renders the module with the arguments it uses", () =>
+    Effect.gen(function* () {
+      expect(yield* greeter.render).toBe(`{ config, lib, pkgs, ... }:
 {
   options.greeter = {
     enable = lib.mkEnableOption "the greeter";
@@ -72,26 +73,27 @@ describe("NixOS.module", () => {
   };
 }
 `);
-  });
+    }),
+  );
 
-  it("renders a generator's result, after its effects ran", async () => {
-    const port = NixOS.module({
-      config: function* () {
-        return define({ services: { greeter: { port: yield* Effect.succeed(9000) } } });
-      },
-    });
+  it.effect("renders a generator's result, after its effects ran", () =>
+    Effect.gen(function* () {
+      const port = NixOS.module({
+        config: function* () {
+          return define({ services: { greeter: { port: yield* Effect.succeed(9000) } } });
+        },
+      });
 
-    expect(await Effect.runPromise(port.render)).toBe(
-      `{ ... }:\n{\n  services.greeter.port = 9000;\n}\n`,
-    );
-  });
+      expect(yield* port.render).toBe(`{ ... }:\n{\n  services.greeter.port = 9000;\n}\n`);
+    }),
+  );
 
-  it("renders definitions given without a function", async () => {
-    const port = NixOS.module({ config: { services: { greeter: { port: 9000 } } } });
-    expect(await Effect.runPromise(port.render)).toBe(
-      `{ ... }:\n{\n  services.greeter.port = 9000;\n}\n`,
-    );
-  });
+  it.effect("renders definitions given without a function", () =>
+    Effect.gen(function* () {
+      const port = NixOS.module({ config: { services: { greeter: { port: 9000 } } } });
+      expect(yield* port.render).toBe(`{ ... }:\n{\n  services.greeter.port = 9000;\n}\n`);
+    }),
+  );
 });
 
 // Definitions inside `mkIf` are checked against the options they define, like any other.

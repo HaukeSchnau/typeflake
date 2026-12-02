@@ -146,7 +146,9 @@ export const generate = (tree: OptionTree, options: GenerateOptions): Generated 
     const inner = (key: string) =>
       nested[key] === undefined ? "NixValue" : typeOf(nested[key], path);
 
-    switch (type.name.split(" ")[0]) {
+    const [kind = ""] = type.name.split(" ");
+
+    switch (kind) {
       case "bool":
       case "boolByOr":
         return "boolean";
@@ -269,7 +271,9 @@ export const generate = (tree: OptionTree, options: GenerateOptions): Generated 
   classes.set(options.rootClass, root);
   declarations.unshift(`export interface ${root} ${objectBody(tree, [], tree)}`);
 
-  const registering = [...classes].filter(([moduleClass]) => !options.registered?.has(moduleClass));
+  const registering = [...classes].filter(
+    ([moduleClass]) => options.registered?.has(moduleClass) !== true,
+  );
 
   return {
     source: declarationFile({
@@ -406,7 +410,9 @@ const pascal = (path: ReadonlyArray<string>): string => {
     )
     .join("");
 
-  return /^[0-9]/.test(name) ? `_${name}` : name || "Root";
+  if (name === "") return "Root";
+
+  return /^[0-9]/.test(name) ? `_${name}` : name;
 };
 
 export interface Rename {

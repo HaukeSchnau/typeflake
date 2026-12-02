@@ -13,7 +13,7 @@ import type { Rename } from "./Typegen.ts";
 export class UpdateFailed extends Schema.TaggedError<
   UpdateFailed,
   { readonly brand: unique symbol }
->()("UpdateFailed", { command: Schema.String, output: Schema.String }) {
+>()("Bump.UpdateFailed", { command: Schema.String, output: Schema.String }) {
   override get message() {
     return `${this.command} failed:\n${this.output}`;
   }
@@ -62,25 +62,25 @@ const describe = (rev: string | undefined, lastModified: number | undefined) =>
   `${rev?.slice(0, 7) ?? "?"}${lastModified === undefined ? "" : ` (${new Date(lastModified * 1000).toISOString().slice(0, 10)})`}`;
 
 /** The inputs whose locked revision differs between two `flake.lock` files. */
-const changes = (before: string, after: string) =>
-  Effect.gen(function* () {
-    const decode = Schema.decodeEffect(Lock);
-    const [old, next] = [yield* decode(before), yield* decode(after)];
+const decodeLock = Schema.decodeEffect(Lock);
 
-    return Object.entries(next.nodes).flatMap(([input, node]): ReadonlyArray<Change> => {
-      const previous = old.nodes[input]?.locked;
+const changes = Effect.fn("Bump.changes")(function* (before: string, after: string) {
+  const [old, next] = [yield* decodeLock(before), yield* decodeLock(after)];
 
-      if (node.locked?.rev === previous?.rev) return [];
+  return Object.entries(next.nodes).flatMap(([input, node]): ReadonlyArray<Change> => {
+    const previous = old.nodes[input]?.locked;
 
-      return [
-        {
-          input,
-          from: describe(previous?.rev, previous?.lastModified),
-          to: describe(node.locked?.rev, node.locked?.lastModified),
-        },
-      ];
-    });
+    if (node.locked?.rev === previous?.rev) return [];
+
+    return [
+      {
+        input,
+        from: describe(previous?.rev, previous?.lastModified),
+        to: describe(node.locked?.rev, node.locked?.lastModified),
+      },
+    ];
   });
+});
 
 export interface Diagnostic {
   readonly file: string;
@@ -109,50 +109,53 @@ const diagnostics = (output: string): ReadonlyArray<Diagnostic> =>
  * project's, so the project's compiler options hold, and lists the modules and those declarations
  * only.
  */
-const check = (root: string, directory: string, modules: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const relative = (file: string) => path.relative(directory, path.join(root, file));
-    const generated = (yield* fs.readDirectory(directory)).filter((file) => file.endsWith(".ts"));
+const check = Effect.fn("Bump.check")(function* (
+  root: string,
+  directory: string,
+  modules: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const relative = (file: string) => path.relative(directory, path.join(root, file));
+  const generated = (yield* fs.readDirectory(directory)).filter((file) => file.endsWith(".ts"));
 
-    const files = [
-      ...modules.map(relative),
-      ...generated,
-      ...(yield* fs
-        .readDirectory(path.join(directory, "files"), { recursive: true })
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])))
-        .filter((file) => file.endsWith(".ts"))
-        .map((file) => `files/${file}`),
-    ];
+  const files = [
+    ...modules.map(relative),
+    ...generated,
+    ...(yield* fs
+      .readDirectory(path.join(directory, "files"), { recursive: true })
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])))
+      .filter((file) => file.endsWith(".ts"))
+      .map((file) => `files/${file}`),
+  ];
 
-    yield* fs.writeFileString(
-      path.join(directory, "tsconfig.json"),
-      JSON.stringify(
-        {
-          extends: relative("tsconfig.json"),
-          compilerOptions: { rootDirs: [relative("."), "files"], noEmit: true },
-          files,
-        },
-        null,
-        2,
-      ),
-    );
+  yield* fs.writeFileString(
+    path.join(directory, "tsconfig.json"),
+    JSON.stringify(
+      {
+        extends: relative("tsconfig.json"),
+        compilerOptions: { rootDirs: [relative("."), "files"], noEmit: true },
+        files,
+      },
+      null,
+      2,
+    ),
+  );
 
-    // tsrs reports what tsc does, with less than half the memory on generated declarations.
-    const installed = yield* Effect.filter(["tsrs", "tsc"], (name) =>
-      fs.exists(path.join(root, "node_modules/.bin", name)),
-    );
+  // tsrs reports what tsc does, with less than half the memory on generated declarations.
+  const installed = yield* Effect.filter(["tsrs", "tsc"], (name) =>
+    fs.exists(path.join(root, "node_modules/.bin", name)),
+  );
 
-    const checker =
-      installed[0] === undefined ? "tsc" : path.join(root, "node_modules/.bin", installed[0]);
+  const checker =
+    installed[0] === undefined ? "tsc" : path.join(root, "node_modules/.bin", installed[0]);
 
-    const { output } = yield* run(checker, ["-p", directory, "--pretty", "false"], root);
-    yield* fs.remove(path.join(directory, "tsconfig.json"));
+  const { output } = yield* run(checker, ["-p", directory, "--pretty", "false"], root);
+  yield* fs.remove(path.join(directory, "tsconfig.json"));
 
-    // Paths come out relative to the root, where the checker runs.
-    return diagnostics(output).filter((found) => !found.file.includes(".typeflake"));
-  });
+  // Paths come out relative to the root, where the checker runs.
+  return diagnostics(output).filter((found) => !found.file.includes(".typeflake"));
+});
 
 /** Where a module sets an option with a property key: the option's path and the key's offsets. */
 interface Occurrence {
@@ -185,6 +188,7 @@ const occurrences = (source: string): ReadonlyArray<Occurrence> => {
   const visit = (node: Node | null | undefined, path: ReadonlyArray<string>): void => {
     if (node === null || node === undefined) return;
 
+    // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- the walk skips other nodes.
     switch (node.type) {
       case "ObjectExpression":
         for (const property of node.properties) {
@@ -303,28 +307,27 @@ export const rewrite = (source: string, list: ReadonlyArray<Rename>): Rewritten 
 };
 
 /** Renamed options the modules set, and, with `fix`, the renames that only change a key, applied. */
-const renamed = (
+const renamed = Effect.fn("Bump.renamed")(function* (
   root: string,
   modules: ReadonlyArray<string>,
   list: ReadonlyArray<Rename>,
   fix: boolean,
-) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const found: Array<Renamed> = [];
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const found: Array<Renamed> = [];
 
-    for (const module of modules) {
-      const file = path.join(root, module);
-      const source = yield* fs.readFileString(file);
-      const result = rewrite(source, list);
-      found.push(...result.found.map((hit) => ({ ...hit, file: module })));
+  for (const module of modules) {
+    const file = path.join(root, module);
+    const source = yield* fs.readFileString(file);
+    const result = rewrite(source, list);
+    found.push(...result.found.map((hit) => ({ ...hit, file: module })));
 
-      if (fix && result.fixed !== source) yield* fs.writeFileString(file, result.fixed);
-    }
+    if (fix && result.fixed !== source) yield* fs.writeFileString(file, result.fixed);
+  }
 
-    return found;
-  });
+  return found;
+});
 
 export interface Options {
   readonly root: string;
@@ -350,68 +353,67 @@ export interface Report {
  * Updates the flake's inputs into a separate lock file, probes the configurations against it, and
  * typechecks every module against the types the update would bring, before anything changes.
  */
-export const bump = (options: Options) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = path.resolve(options.root);
-    const next = path.join(root, ".typeflake/next");
-    yield* fs.remove(next, { recursive: true }).pipe(Effect.ignore);
-    yield* fs.makeDirectory(next, { recursive: true });
-    const lockFile = path.join(next, "flake.lock");
+export const bump = Effect.fn("Bump.bump")(function* (options: Options) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = path.resolve(options.root);
+  const next = path.join(root, ".typeflake/next");
+  yield* fs.remove(next, { recursive: true }).pipe(Effect.ignore);
+  yield* fs.makeDirectory(next, { recursive: true });
+  const lockFile = path.join(next, "flake.lock");
 
-    const update = yield* run(
-      "nix",
-      [
-        "flake",
-        "update",
-        ...options.inputs,
-        "--flake",
-        options.flake,
-        "--output-lock-file",
-        lockFile,
-      ],
-      root,
-    );
-
-    if (update.exitCode !== 0)
-      return yield* UpdateFailed.make({ command: "nix flake update", output: update.output });
-
-    // A flake given as `path:dir`, which a flake in a git checkout needs for untracked files.
-    const current = path.join(root, options.flake.replace(/^path:/, ""), "flake.lock");
-    const currentLock = yield* fs.readFileString(current);
-    const nextLock = yield* fs.readFileString(lockFile);
-    const changed = yield* changes(currentLock, nextLock);
-    const modules = yield* Project.moduleFiles(root);
-    const before = yield* check(root, path.join(root, ".typeflake"), modules);
-
-    const { renames } = yield* Project.types(root, options.flake, options.configurations, {
+  const update = yield* run(
+    "nix",
+    [
+      "flake",
+      "update",
+      ...options.inputs,
+      "--flake",
+      options.flake,
+      "--output-lock-file",
       lockFile,
-      outDir: ".typeflake/next",
-    });
+    ],
+    root,
+  );
 
-    const known = new Set(
-      before.map((found) => `${found.file}:${found.line}:${found.code}:${found.message}`),
-    );
+  if (update.exitCode !== 0)
+    return yield* UpdateFailed.make({ command: "nix flake update", output: update.output });
 
-    const errors = (yield* check(root, next, modules)).filter(
-      (found) => !known.has(`${found.file}:${found.line}:${found.code}:${found.message}`),
-    );
+  // A flake given as `path:dir`, which a flake in a git checkout needs for untracked files.
+  const current = path.join(root, options.flake.replace(/^path:/, ""), "flake.lock");
+  const currentLock = yield* fs.readFileString(current);
+  const nextLock = yield* fs.readFileString(lockFile);
+  const changed = yield* changes(currentLock, nextLock);
+  const modules = yield* Project.moduleFiles(root);
+  const before = yield* check(root, path.join(root, ".typeflake"), modules);
 
-    const found = yield* renamed(root, modules, renames, options.fix);
-
-    const applied = options.apply && errors.length === 0;
-
-    if (applied) {
-      yield* fs.copyFile(lockFile, current);
-      yield* fs.remove(lockFile);
-      const directory = path.join(root, ".typeflake");
-      yield* fs.remove(path.join(directory, "files"), { recursive: true }).pipe(Effect.ignore);
-
-      for (const entry of yield* fs.readDirectory(next))
-        yield* fs.rename(path.join(next, entry), path.join(directory, entry));
-      yield* fs.remove(next, { recursive: true });
-    }
-
-    return { changes: changed, errors, renamed: found, applied } satisfies Report;
+  const { renames } = yield* Project.types(root, options.flake, options.configurations, {
+    lockFile,
+    outDir: ".typeflake/next",
   });
+
+  const known = new Set(
+    before.map((found) => `${found.file}:${found.line}:${found.code}:${found.message}`),
+  );
+
+  const errors = (yield* check(root, next, modules)).filter(
+    (found) => !known.has(`${found.file}:${found.line}:${found.code}:${found.message}`),
+  );
+
+  const found = yield* renamed(root, modules, renames, options.fix);
+
+  const applied = options.apply && errors.length === 0;
+
+  if (applied) {
+    yield* fs.copyFile(lockFile, current);
+    yield* fs.remove(lockFile);
+    const directory = path.join(root, ".typeflake");
+    yield* fs.remove(path.join(directory, "files"), { recursive: true }).pipe(Effect.ignore);
+
+    for (const entry of yield* fs.readDirectory(next))
+      yield* fs.rename(path.join(next, entry), path.join(directory, entry));
+    yield* fs.remove(next, { recursive: true });
+  }
+
+  return { changes: changed, errors, renamed: found, applied } satisfies Report;
+});

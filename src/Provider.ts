@@ -48,7 +48,7 @@ export const nothing: Provided = { declarations: [], register: [], names: [], fi
 export class ProviderFailed extends Schema.TaggedError<
   ProviderFailed,
   { readonly brand: unique symbol }
->()("ProviderFailed", { provider: Schema.String, reason: Schema.String }) {
+>()("Provider.ProviderFailed", { provider: Schema.String, reason: Schema.String }) {
   override get message() {
     return `the ${this.provider} provider failed: ${this.reason}`;
   }
@@ -76,25 +76,24 @@ export const make = <A>(definition: Definition<A>): Provider => {
   return {
     name: definition.name,
     nix: definition.nix,
-    provide: (found, context) =>
-      Effect.gen(function* () {
-        const decoded = yield* Effect.forEach(
-          found,
-          (json) =>
-            decode(json).pipe(
-              Effect.mapError((error) =>
-                ProviderFailed.make({ provider: definition.name, reason: String(error) }),
-              ),
+    provide: Effect.fn("Provider.provide")(function* (found, context) {
+      const decoded = yield* Effect.forEach(
+        found,
+        (json) =>
+          decode(json).pipe(
+            Effect.mapError((error) =>
+              ProviderFailed.make({ provider: definition.name, reason: String(error) }),
             ),
-          { concurrency: 1 },
-        );
+          ),
+        { concurrency: 1 },
+      );
 
-        const [first, ...rest] = decoded.filter((found) => found !== null);
+      const [first, ...rest] = decoded.filter((found) => found !== null);
 
-        if (first === undefined) return nothing;
+      if (first === undefined) return nothing;
 
-        return yield* definition.provide(rest.reduce(definition.combine, first), context);
-      }),
+      return yield* definition.provide(rest.reduce(definition.combine, first), context);
+    }),
   };
 };
 

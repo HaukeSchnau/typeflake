@@ -18,27 +18,28 @@ const Listing = Schema.fromJsonString(
   Schema.Struct({ entries: Schema.Record(Schema.String, Schema.Unknown) }),
 );
 
+const decodeListing = Schema.decodeEffect(Listing);
+
 /** `pkgs.<name>` in the project's Nix, including what modules rendered. */
-const referenced = (context: Provider.Context) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const names = new Set<string>();
+const referenced = Effect.fn("Binaries.referenced")(function* (context: Provider.Context) {
+  const fs = yield* FileSystem.FileSystem;
+  const names = new Set<string>();
 
-    for (const file of context.nixFiles) {
-      const source = yield* fs
-        .readFileString(`${context.root}/${file}`)
-        .pipe(Effect.orElseSucceed(() => ""));
+  for (const file of context.nixFiles) {
+    const source = yield* fs
+      .readFileString(`${context.root}/${file}`)
+      .pipe(Effect.orElseSucceed(() => ""));
 
-      for (const [, name] of source.matchAll(/\bpkgs\.([A-Za-z_][\w'-]*)/g))
-        if (name !== undefined) names.add(name);
-    }
+    for (const [, name] of source.matchAll(/\bpkgs\.([A-Za-z_][\w'-]*)/g))
+      if (name !== undefined) names.add(name);
+  }
 
-    return [...names].toSorted();
-  });
+  return [...names].toSorted();
+});
 
 /** The entries of `<path>/bin`: from the store when it has the path, else from the binary cache. */
-const programs = (storePath: string) =>
-  Effect.gen(function* () {
+const programs = Effect.fn("Binaries.programs")(
+  function* (storePath: string) {
     const fs = yield* FileSystem.FileSystem;
     const local = yield* fs.readDirectory(`${storePath}/bin`).pipe(Effect.option);
 
@@ -60,10 +61,12 @@ const programs = (storePath: string) =>
       }),
     );
 
-    const decoded = yield* Schema.decodeEffect(Listing)(listing).pipe(Effect.option);
+    const decoded = yield* decodeListing(listing).pipe(Effect.option);
 
     return decoded._tag === "Some" ? Object.keys(decoded.value.entries) : undefined;
-  }).pipe(Effect.orElseSucceed(() => undefined));
+  },
+  Effect.orElseSucceed(() => undefined),
+);
 
 /**
  * The programs in each package a project's Nix uses, so `lib.getExe' pkgs.ripgrep "rgg"` fails. The
@@ -83,28 +86,27 @@ export const provider = Provider.make({
       }),
     ),
   combine: (left, right) => ({ ...right, ...left }),
-  provide: (paths) =>
-    Effect.gen(function* () {
-      const found = yield* Effect.forEach(
-        Object.entries(paths),
-        ([name, path]) => Effect.map(programs(path), (bin) => [name, bin] as const),
-        { concurrency: 8 },
-      );
+  provide: Effect.fn("Binaries.provide")(function* (paths) {
+    const found = yield* Effect.forEach(
+      Object.entries(paths),
+      ([name, path]) => Effect.map(programs(path), (bin) => [name, bin] as const),
+      { concurrency: 8 },
+    );
 
-      const lines = found.flatMap(([name, bin]) =>
-        bin === undefined
-          ? []
-          : [
-              `  readonly ${property(name)}: ${bin.length === 0 ? "never" : bin.map((program) => JSON.stringify(program)).join(" | ")}`,
-            ],
-      );
+    const lines = found.flatMap(([name, bin]) =>
+      bin === undefined
+        ? []
+        : [
+            `  readonly ${property(name)}: ${bin.length === 0 ? "never" : bin.map((program) => JSON.stringify(program)).join(" | ")}`,
+          ],
+    );
 
-      if (lines.length === 0) return Provider.nothing;
+    if (lines.length === 0) return Provider.nothing;
 
-      return {
-        ...Provider.nothing,
-        declarations: [`export interface Binaries {\n${lines.join("\n")}\n}`],
-        register: [["binaries", "Binaries"]],
-      };
-    }),
+    return {
+      ...Provider.nothing,
+      declarations: [`export interface Binaries {\n${lines.join("\n")}\n}`],
+      register: [["binaries", "Binaries"]],
+    };
+  }),
 });

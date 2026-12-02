@@ -2,6 +2,9 @@
   "name": "typeflake-site",
   "private": true,
   "type": "module",
+  "imports": {
+    "#/*": "./*"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
