@@ -44,9 +44,6 @@ export default defineConfig({
       "site/example/**",
     ],
     rules: {
-      // Vite includes a stylesheet through an import that binds nothing.
-      "import/no-unassigned-import": ["error", { allow: ["**/*.css"] }],
-
       // Typeflake's API is flat, like Nix's own (`import { mkIf, nix, Options } from "typeflake"`),
       // and AST nodes, option types and Nix values share names with the modules that hold them.
       // Namespacing every module would rename the published API (125 findings).
@@ -75,6 +72,12 @@ export default defineConfig({
         // reports an error, and main.ts asserts that index.html has its elements (10 findings).
         files: ["site/**"],
         rules: { "schnau/no-throwing-errors": "off" },
+      },
+      {
+        // The site builds with Vite itself (`vite build`, site/package.json), not Vite+, so its
+        // config imports `defineConfig` and `Plugin` from `vite`.
+        files: ["site/vite.config.ts"],
+        rules: { "vite-plus/prefer-vite-plus-imports": "off" },
       },
     ],
   },
