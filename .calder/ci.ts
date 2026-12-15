@@ -1,10 +1,10 @@
 import { Calder, On } from "@calder-ci/core";
-import { Npm, Pnpm, Project, Vp } from "@calder-ci/std";
+import { Bun, Npm, Project, Vp } from "@calder-ci/std";
 import { Schema } from "effect";
 import { flake } from "./flake.ts";
 
 const shell = flake.devShells.ci;
-const install = Pnpm.install({ shell });
+const install = Bun.install({ shell });
 
 /** `vp check` (format, lint and the library's types) and the whole `vp test` suite. */
 const checks = Vp.tasks({ shell, setup: install });

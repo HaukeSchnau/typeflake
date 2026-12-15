@@ -19,7 +19,6 @@ const generated = [
   "dist",
   "**/dist",
   "node_modules",
-  "pnpm-lock.yaml",
   "result",
   "*.tsbuildinfo",
   ".alchemy",

@@ -15,9 +15,9 @@ server and a Mac:
 the built package:
 
 ```sh
-pnpm build                      # at the repository root
+bun run build                   # at the repository root
 node scripts/example.ts         # in site/, about a minute
-pnpm exec vp fmt data
+bun vp fmt data
 ```
 
 Run it after changing the example, the renderer, the probe or the type generator. A linked part of the
@@ -27,6 +27,6 @@ module pair that no longer matches the rendered Nix fails the build.
 command and the readout.
 
 ```sh
-pnpm dev     # http://localhost:5173
-pnpm build   # dist/
+bun run dev     # http://localhost:5173
+bun run build   # dist/
 ```
