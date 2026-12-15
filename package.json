@@ -23,6 +23,9 @@
   "bin": {
     "typeflake": "dist/Cli.js"
   },
+  "workspaces": [
+    "site"
+  ],
   "files": [
     "dist",
     "src/probe.nix"
@@ -38,9 +41,9 @@
   "scripts": {
     "build": "tsrs -p tsconfig.build.json",
     "check": "vp check",
-    "test": "vp test run",
-    "prepare": "effect-tsgo patch --oxlint --tsrs && vp config --no-agent",
-    "prepack": "pnpm build"
+    "test": "vp test run && bun --bun vp test run",
+    "prepare": "effect-tsgo patch --oxlint --tsrs --no-typescript && vp config --no-agent",
+    "prepack": "bun run build"
   },
   "dependencies": {
     "@effect/platform-node": "^4.0.6",
@@ -61,5 +64,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.29.0"
+  "trustedDependencies": []
 }

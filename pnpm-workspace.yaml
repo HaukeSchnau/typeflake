@@ -1,9 +1,0 @@
-packages:
-  - site
-pmOnFail: error
-allowBuilds:
-  # Fetches the runtime for `alchemy dev`, which deploys don't use.
-  workerd: false
-minimumReleaseAgeExclude:
-  - "@schnau/oxlint"
-  - "@schnau/tsconfig"

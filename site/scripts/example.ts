@@ -1,8 +1,8 @@
 // Regenerates what the page says about site/example from real runs: the rendered .nix files, the
 // option tree the snowflake draws, the measurements, and what tsrs reports for each mistake. Needs Nix
-// and the built package (`pnpm build` at the repository root), then from site/:
+// and the built package (`bun run build` at the repository root), then from site/:
 //
-//   node scripts/example.ts && pnpm exec vp fmt data
+//   node scripts/example.ts && bun vp fmt data
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,

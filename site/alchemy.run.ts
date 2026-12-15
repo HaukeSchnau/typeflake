@@ -28,7 +28,7 @@ export default Alchemy.Stack(
     const { stage } = yield* Alchemy.Stack;
 
     const site = yield* Cloudflare.Website.StaticSite("Site", {
-      command: "pnpm run build",
+      command: "bun run build",
       outdir: "dist",
       compatibility: { date: "2026-10-01" },
       ...(stage === production
