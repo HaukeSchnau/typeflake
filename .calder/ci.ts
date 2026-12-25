@@ -9,7 +9,7 @@ const install = Bun.install({ shell });
 /** `vp check` (format, lint and the library's types) and the whole `vp test` suite. */
 const checks = Vp.tasks({ shell, setup: install });
 
-/** typeflake.schnau.dev (site/alchemy.run.ts), with a preview per pull request. */
+/** typeflake.schnau.dev (site/alchemy.run.ts). */
 const site = Project.alchemy({
   flake,
   stack: {
@@ -20,7 +20,6 @@ const site = Project.alchemy({
     outputs: { name: "Typeflake", schema: Schema.Struct({ url: Schema.String }) },
   },
   checks,
-  previews: { url: (_pr, outputs) => outputs.url },
 });
 
 /**
