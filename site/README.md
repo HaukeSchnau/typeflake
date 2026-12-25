@@ -2,7 +2,7 @@
 
 A Vite page without a framework. `prerender/fragments.ts` highlights the code at build time and fills
 the `<!-- @name -->` markers in `index.html`; `src/` is the little JavaScript the page runs. Calder
-deploys it to Cloudflare through `alchemy.run.ts`, with a preview per pull request.
+deploys it to Cloudflare through `alchemy.run.ts` on every push to `main`.
 
 Everything the page says about Typeflake is real output on `example/`, a made-up flake with a NixOS
 server and a Mac:
