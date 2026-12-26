@@ -114,4 +114,4 @@ nix-darwin.
 
 ## License
 
-MIT. Source at https://github.com/HaukeSchnau/typeflake, mirrored from git.schnau.dev.
+MIT. Source at https://github.com/HaukeSchnau/typeflake, mirrored from https://tangled.schnau.dev/schnau.dev/typeflake.
